@@ -22,7 +22,6 @@ document.addEventListener('DOMContentLoaded', () => {
     notInterestedEnabled: document.getElementById('notInterestedEnabled'),
     accountFeatureCard: document.getElementById('accountFeatureCard'),
     notInterestedFeatureCard: document.getElementById('notInterestedFeatureCard'),
-    signalRail: document.getElementById('signalRail'),
     masterStatus: document.getElementById('masterStatus'),
     statusDot: document.getElementById('statusDot'),
     footerStatus: document.getElementById('footerStatus')
@@ -40,7 +39,6 @@ document.addEventListener('DOMContentLoaded', () => {
     elements.notInterestedEnabled.checked = state.notInterestedEnabled !== false;
     elements.accountFeatureCard.classList.toggle('is-disabled', !accountActive);
     elements.notInterestedFeatureCard.classList.toggle('is-disabled', !interestActive);
-    elements.signalRail.classList.toggle('is-paused', !active);
     elements.statusDot.classList.toggle('is-paused', !active);
 
     actionInputs.forEach((input) => {

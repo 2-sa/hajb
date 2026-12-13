@@ -41,7 +41,6 @@ function runPopup(uiLanguage = 'en-US', stored = {}) {
     'notInterestedEnabled',
     'accountFeatureCard',
     'notInterestedFeatureCard',
-    'signalRail',
     'masterStatus',
     'statusDot',
     'footerStatus'
@@ -120,8 +119,8 @@ test('renders the One Click Block dashboard controls without action counters', (
   assert.match(popupMarkup, /id="accountButtonTitle"/);
   assert.match(popupMarkup, /id="actionChoices"[^>]*aria-labelledby="accountButtonTitle"/);
   assert.doesNotMatch(popupMarkup, /id="actionChoices"[^>]*aria-label=/);
-  assert.doesNotMatch(popupMarkup, /stats-section|blockCount|muteCount|notInterestedCount|totalCount|resetStats/);
-  assert.doesNotMatch(popupStyles, /min-height:\s*520px|\.stats-section|\.stats-strip/);
+  assert.doesNotMatch(popupMarkup, /stats-section|blockCount|muteCount|notInterestedCount|totalCount|resetStats|signal-rail|signalRail/);
+  assert.doesNotMatch(popupStyles, /min-height:\s*520px|\.stats-section|\.stats-strip|\.signal-rail/);
 });
 
 test('loads controls, uses the browser direction, persists switches, and avoids background messaging', () => {
@@ -168,7 +167,7 @@ test('the master switch pauses every timeline control without forgetting prefere
   assert.equal(popup.elements.accountActionEnabled.checked, true);
   assert.equal(popup.elements.notInterestedEnabled.checked, true);
   assert.equal(popup.actionInputs.every((input) => input.disabled), true);
-  assert.equal(popup.elements.signalRail.classList.contains('is-paused'), true);
+  assert.equal(popup.elements.statusDot.classList.contains('is-paused'), true);
   assert.equal(popup.elements.masterStatus.textContent, 'Paused');
   assert.equal(popup.elements.footerStatus.textContent, 'Paused locally');
 });

@@ -1,8 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
-  <title id="title">One Click Block Twitter shield</title>
-  <desc id="desc">A saffron shield with an H-shaped gate and a coral control slash on deep indigo.</desc>
-  <rect width="128" height="128" rx="28" fill="#161a33"/>
-  <path d="M64 16 104 31v31c0 24-15 41-40 51-25-10-40-27-40-51V31l40-15Z" fill="#f4b942"/>
-  <path d="M42 43h11v17h22V43h11v42H75V70H53v15H42V43Z" fill="#161a33"/>
-  <path d="m36 93 57-57" fill="none" stroke="#ff665e" stroke-width="10" stroke-linecap="round"/>
+  <title id="title">One Click Block for X / Twitter</title>
+  <desc id="desc">Minimal dark obsidian squircle with a crisp platinum shield outline and a calm teal diagonal slash.</desc>
+  <defs>
+    <linearGradient id="bg" x1="64" y1="4" x2="64" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d222e"/>
+      <stop offset="100%" stop-color="#0d1017"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="64" cy="24" r="72" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="64" y1="4" x2="64" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="64" y1="24" x2="64" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <linearGradient id="slash" x1="45" y1="81" x2="83" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#5eead4"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#glow)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <path d="M64 25 95 37v24.5c0 19.8-12.6 34.4-31 41.5-18.4-7.1-31-21.7-31-41.5V37l31-12Z" fill="#f8fafc" fill-opacity="0.06" stroke="url(#shield)" stroke-width="7.5" stroke-linejoin="round"/>
+  <path d="m47 79 34-34" fill="none" stroke="url(#slash)" stroke-width="8.5" stroke-linecap="round"/>
 </svg>
