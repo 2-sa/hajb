@@ -1,5 +1,6 @@
 .hajb-action-btn {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 34.75px;
@@ -18,23 +19,29 @@
 
 .hajb-action-btn[data-action-type="block"]:hover,
 .hajb-action-btn[data-action-type="block"]:focus-visible {
-  background-color: rgba(255, 102, 94, 0.12);
-  color: rgb(255, 102, 94);
+  background-color: rgba(251, 113, 133, 0.12);
+  color: rgb(251, 113, 133);
 }
 
 .hajb-action-btn[data-action-type="mute"]:hover,
 .hajb-action-btn[data-action-type="mute"]:focus-visible {
-  background-color: rgba(94, 208, 184, 0.12);
-  color: rgb(51, 166, 143);
+  background-color: rgba(45, 212, 191, 0.12);
+  color: rgb(45, 212, 191);
 }
 
 .hajb-action-btn[data-action-type="notInterested"]:hover,
 .hajb-action-btn[data-action-type="notInterested"]:focus-visible {
-  background-color: rgba(244, 185, 66, 0.14);
-  color: rgb(202, 139, 4);
+  background-color: rgba(148, 163, 184, 0.14);
+  color: rgb(148, 163, 184);
 }
 
 .hajb-action-btn:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hajb-action-btn {
+    transition: none;
+  }
 }

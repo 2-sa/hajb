@@ -7,6 +7,13 @@
   const NOT_INTERESTED_BUTTON_CLASS = 'hajb-not-interested-btn';
   const BIDI_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
   const WHITESPACE = /\s+/g;
+  const VIDEO_CONTAINER_SELECTOR = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"]';
+  const NATIVE_VIDEO_CONTROL_SELECTOR = 'button, [role="slider"], [role="progressbar"], [role="menuitem"], input';
+  const ROLE_BUTTON_SELECTOR = '[role="button"]';
+  const CARD_DETAIL_SELECTOR = '[data-testid="card.layoutLarge.detail"], [data-testid="card.layoutSmall.detail"]';
+  const NON_TIMELINE_SELECTOR = '[data-testid="sidebarColumn"], [data-testid="DMDrawer"], header[role="banner"]';
+  const AD_INDICATOR_SELECTOR = '[data-testid="placementTracking"], [data-testid="promotedIndicator"]';
+  const AD_LABELS = new Set(['ad', 'promoted', 'الإعلان', 'إعلان', 'مروج', 'مروّج', 'مُروَّج']);
   const SETTING_KEYS = ['actionType', 'hajbEnabled', 'accountActionEnabled', 'notInterestedEnabled'];
   const DEFAULT_SETTINGS = Object.freeze({
     actionType: 'block',
@@ -17,7 +24,9 @@
   const NON_CONTAINER_TAGS = new Set([
     'SPAN', 'A', 'IMG', 'VIDEO', 'AUDIO', 'BUTTON',
     'INPUT', 'TEXTAREA', 'P', 'TIME', 'BR', 'HR', 'SCRIPT', 'STYLE',
-    'LINK', 'META', 'SOURCE', 'TRACK', 'CANVAS', 'IFRAME'
+    'LINK', 'META', 'SOURCE', 'TRACK', 'CANVAS', 'IFRAME',
+    'HEADER', 'NAV', 'ASIDE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+    'LABEL', 'STRONG', 'EM', 'SMALL', 'CODE', 'PRE'
   ]);
 
   const ACTION_PRESENTATION = Object.freeze({
@@ -208,12 +217,14 @@
           const confirmSheet = await waitForElement('[data-testid="confirmationSheetDialog"]', menuRoot, 1000);
           if (!confirmSheet) throw new Error('Confirmation sheet not found');
 
-          const buttons = confirmSheet.querySelectorAll('[role="button"]');
-          let confirmBtn = null;
-          for (const btn of buttons) {
-            if (matchesActionText(btn.textContent, 'block')) {
-              confirmBtn = btn;
-              break;
+          let confirmBtn = confirmSheet.querySelector('[data-testid="confirmationSheetConfirm"]');
+          if (!confirmBtn) {
+            const buttons = confirmSheet.querySelectorAll('button, [role="button"]');
+            for (const btn of buttons) {
+              if (matchesActionText(btn.textContent, 'block')) {
+                confirmBtn = btn;
+                break;
+              }
             }
           }
 
@@ -224,8 +235,13 @@
         return true;
       } catch (err) {
         console.error(`[One Click Block Twitter] Action failed: ${err.message}`);
-        const menu = menuRoot.querySelector('[data-testid="Dropdown"]');
-        if (menu) document.body.click();
+        const cancelBtn = menuRoot.querySelector('[data-testid="confirmationSheetCancel"]');
+        if (cancelBtn) {
+          cancelBtn.click();
+        } else {
+          const menu = menuRoot.querySelector('[data-testid="Dropdown"]');
+          if (menu) document.body.click();
+        }
         return false;
       }
     };
@@ -237,6 +253,7 @@
   const Mutator = (() => {
     let controls = new WeakMap();
     let actionInFlight = false;
+    let reconciling = false;
 
     const findBarButton = (bar, roleClass) => {
       const children = bar.children;
@@ -280,51 +297,46 @@
       return btn;
     };
 
-    const injectTweetButtons = (tweets) => {
-      const settings = Storage.getSettings();
+    const injectTweet = (tweet, settings = Storage.getSettings()) => {
       const needAccount = settings.hajbEnabled && settings.accountActionEnabled;
       const needDismiss = settings.hajbEnabled && settings.notInterestedEnabled;
       if (!needAccount && !needDismiss) return;
 
-      for (let i = 0; i < tweets.length; i++) {
-        const tweet = tweets[i];
-        if (!tweet.isConnected || hasIntactControls(tweet, settings)) continue;
-        const caret = tweet.querySelector('[data-testid="caret"]');
-        const bar = caret?.parentElement;
-        if (!bar) continue;
+      const caret = tweet.querySelector('[data-testid="caret"]');
+      const bar = caret?.parentElement;
+      if (!bar) return;
 
-        let accountButton = findBarButton(bar, ACCOUNT_BUTTON_CLASS);
-        let notInterestedButton = findBarButton(bar, NOT_INTERESTED_BUTTON_CLASS);
+      let accountButton = findBarButton(bar, ACCOUNT_BUTTON_CLASS);
+      let notInterestedButton = findBarButton(bar, NOT_INTERESTED_BUTTON_CLASS);
 
-        if (needAccount) {
-          if (!accountButton) {
-            accountButton = createActionButton(settings.actionType, ACCOUNT_BUTTON_CLASS);
-            bar.insertBefore(accountButton, notInterestedButton ?? caret);
-          } else {
-            applyActionPresentation(accountButton, settings.actionType);
-          }
-        } else if (accountButton) {
-          accountButton.remove();
-          accountButton = null;
+      if (needAccount) {
+        if (!accountButton) {
+          accountButton = createActionButton(settings.actionType, ACCOUNT_BUTTON_CLASS);
+          bar.insertBefore(accountButton, notInterestedButton ?? caret);
+        } else {
+          applyActionPresentation(accountButton, settings.actionType);
         }
-
-        if (needDismiss) {
-          if (!notInterestedButton) {
-            notInterestedButton = createActionButton('notInterested', NOT_INTERESTED_BUTTON_CLASS);
-            bar.insertBefore(notInterestedButton, caret);
-          }
-        } else if (notInterestedButton) {
-          notInterestedButton.remove();
-          notInterestedButton = null;
-        }
-
-        controls.set(tweet, {
-          caret,
-          parent: bar,
-          account: accountButton,
-          dismiss: notInterestedButton
-        });
+      } else if (accountButton) {
+        accountButton.remove();
+        accountButton = null;
       }
+
+      if (needDismiss) {
+        if (!notInterestedButton) {
+          notInterestedButton = createActionButton('notInterested', NOT_INTERESTED_BUTTON_CLASS);
+          bar.insertBefore(notInterestedButton, caret);
+        }
+      } else if (notInterestedButton) {
+        notInterestedButton.remove();
+        notInterestedButton = null;
+      }
+
+      controls.set(tweet, {
+        caret,
+        parent: bar,
+        account: accountButton,
+        dismiss: notInterestedButton
+      });
     };
 
     const removeButtonsByClass = (roleClass, cacheField) => {
@@ -339,30 +351,35 @@
     };
 
     const reconcileButtons = (settings) => {
-      const needAccount = settings.hajbEnabled && settings.accountActionEnabled;
-      const needDismiss = settings.hajbEnabled && settings.notInterestedEnabled;
+      reconciling = true;
+      try {
+        const needAccount = settings.hajbEnabled && settings.accountActionEnabled;
+        const needDismiss = settings.hajbEnabled && settings.notInterestedEnabled;
 
-      if (!needAccount && !needDismiss) {
-        const buttons = document.querySelectorAll(`.${BUTTON_CLASS}`);
-        for (let i = 0; i < buttons.length; i++) buttons[i].remove();
-        controls = new WeakMap();
-        return false;
-      }
-
-      if (needAccount) {
-        const buttons = document.querySelectorAll(`.${ACCOUNT_BUTTON_CLASS}`);
-        for (let i = 0; i < buttons.length; i++) {
-          applyActionPresentation(buttons[i], settings.actionType);
+        if (!needAccount && !needDismiss) {
+          const buttons = document.querySelectorAll(`.${BUTTON_CLASS}`);
+          for (let i = 0; i < buttons.length; i++) buttons[i].remove();
+          controls = new WeakMap();
+          return false;
         }
-      } else {
-        removeButtonsByClass(ACCOUNT_BUTTON_CLASS, 'account');
-      }
 
-      if (!needDismiss) {
-        removeButtonsByClass(NOT_INTERESTED_BUTTON_CLASS, 'dismiss');
-      }
+        if (needAccount) {
+          const buttons = document.querySelectorAll(`.${ACCOUNT_BUTTON_CLASS}`);
+          for (let i = 0; i < buttons.length; i++) {
+            applyActionPresentation(buttons[i], settings.actionType);
+          }
+        } else {
+          removeButtonsByClass(ACCOUNT_BUTTON_CLASS, 'account');
+        }
 
-      return true;
+        if (!needDismiss) {
+          removeButtonsByClass(NOT_INTERESTED_BUTTON_CLASS, 'dismiss');
+        }
+
+        return true;
+      } finally {
+        reconciling = false;
+      }
     };
 
     document.body.addEventListener('click', async (e) => {
@@ -408,7 +425,148 @@
       }
     });
 
-    return { injectTweetButtons, hasIntactControls, reconcileButtons };
+    return { injectTweet, hasIntactControls, reconcileButtons, isReconciling: () => reconciling };
+  })();
+
+  // 3b. Ad Video Click Guard
+  const AdVideoGuard = (() => {
+    let active = false;
+    let adTweetCache = new WeakMap();
+
+    const normalizeLabelText = (text) => (text || '')
+      .replace(BIDI_MARKS, '')
+      .trim()
+      .replace(WHITESPACE, ' ')
+      .toLocaleLowerCase();
+
+    const isExternalAdHref = (href) => {
+      if (!href) return false;
+      if (href.startsWith('/i/redirect')) return true;
+      try {
+        const parsed = new URL(href, globalThis.location?.href || 'https://x.com');
+        const host = parsed.hostname.toLowerCase();
+        if (host === 't.co' || host.endsWith('.t.co')) return true;
+        return host !== 'x.com' && !host.endsWith('.x.com') &&
+          host !== 'twitter.com' && !host.endsWith('.twitter.com');
+      } catch {
+        return false;
+      }
+    };
+
+    const hasAdLabelInRoot = (root, videoContainer) => {
+      const spans = root.querySelectorAll('span');
+      for (let i = 0; i < spans.length; i++) {
+        const span = spans[i];
+        if (span.children?.length) continue;
+        const raw = span.textContent;
+        if (!raw || raw.length > 24) continue;
+        if (videoContainer.contains(span)) continue;
+        if (span.closest?.('[data-testid="tweetText"], [data-testid="User-Name"], [role="blockquote"]')) continue;
+        if (AD_LABELS.has(normalizeLabelText(raw))) return true;
+      }
+      return false;
+    };
+
+    const hasAdLabel = (tweet, videoContainer) => {
+      const caret = tweet.querySelector('[data-testid="caret"]');
+      const header = caret?.parentElement?.parentElement;
+      if (header && header !== tweet && tweet.contains(header) && hasAdLabelInRoot(header, videoContainer)) {
+        return true;
+      }
+      return hasAdLabelInRoot(tweet, videoContainer);
+    };
+
+    const hasExternalCardAction = (cardWrapper) => {
+      if (cardWrapper.querySelector(CARD_DETAIL_SELECTOR)) return true;
+      const links = cardWrapper.querySelectorAll('a[href]');
+      for (let i = 0; i < links.length; i++) {
+        if (isExternalAdHref(links[i].getAttribute?.('href'))) return true;
+      }
+      return false;
+    };
+
+    const isGenuineVideoControl = (target, videoContainer, video) => {
+      const nativeControl = target.closest?.(NATIVE_VIDEO_CONTROL_SELECTOR);
+      if (nativeControl && videoContainer.contains(nativeControl) && !nativeControl.contains(video)) {
+        return true;
+      }
+      const roleButton = target.closest?.(ROLE_BUTTON_SELECTOR);
+      if (!roleButton || !videoContainer.contains(roleButton) || roleButton.contains(video)) {
+        return false;
+      }
+      if (typeof roleButton.getBoundingClientRect === 'function' && typeof video.getBoundingClientRect === 'function') {
+        const btnRect = roleButton.getBoundingClientRect();
+        const vidRect = video.getBoundingClientRect();
+        if (vidRect.width > 0 && vidRect.height > 0 &&
+          btnRect.width >= vidRect.width * 0.5 && btnRect.height >= vidRect.height * 0.5) {
+          return false;
+        }
+      }
+      return Boolean(roleButton.getAttribute?.('aria-label'));
+    };
+
+    const isAdOrWebsiteVideo = (tweet, videoContainer, target) => {
+      const cardWrapper = videoContainer.closest?.('[data-testid="card.wrapper"]');
+      if (cardWrapper && hasExternalCardAction(cardWrapper)) return true;
+      const link = target.closest?.('a[href]');
+      if (link && tweet.contains(link) && isExternalAdHref(link.getAttribute?.('href'))) return true;
+      if (tweet.querySelector(AD_INDICATOR_SELECTOR)) return true;
+      const cached = adTweetCache.get(tweet);
+      if (cached !== undefined) return cached;
+      const isAd = hasAdLabel(tweet, videoContainer);
+      adTweetCache.set(tweet, isAd);
+      return isAd;
+    };
+
+    const handleAdVideoClick = (e) => {
+      if (!storageReady || !Storage.getSettings().hajbEnabled) return;
+      const rawTarget = e.target;
+      const target = rawTarget?.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
+      if (!target || target.nodeType !== 1) return;
+
+      const videoContainer = target.tagName === 'VIDEO'
+        ? (target.closest?.(VIDEO_CONTAINER_SELECTOR) || target.parentElement)
+        : target.closest?.(VIDEO_CONTAINER_SELECTOR);
+      if (!videoContainer) return;
+
+      const video = target.tagName === 'VIDEO' ? target : videoContainer.querySelector('video');
+      if (!video) return;
+
+      if (isGenuineVideoControl(target, videoContainer, video)) return;
+
+      const tweet = videoContainer.closest?.(TWEET);
+      if (!tweet || !isAdOrWebsiteVideo(tweet, videoContainer, target)) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation?.();
+
+      if (e.type === 'click' && (e.button ?? 0) === 0) {
+        if (video.paused) {
+          const playResult = video.play?.();
+          if (playResult && typeof playResult.catch === 'function') {
+            playResult.catch(() => {});
+          }
+        } else {
+          video.pause?.();
+        }
+      }
+    };
+
+    const sync = (enabled) => {
+      if (enabled && !active) {
+        active = true;
+        document.addEventListener('click', handleAdVideoClick, true);
+        document.addEventListener('auxclick', handleAdVideoClick, true);
+      } else if (!enabled && active) {
+        active = false;
+        document.removeEventListener?.('click', handleAdVideoClick, true);
+        document.removeEventListener?.('auxclick', handleAdVideoClick, true);
+        adTweetCache = new WeakMap();
+      }
+    };
+
+    return { sync };
   })();
 
   // 4. Observer
@@ -416,6 +574,7 @@
     let observer = null;
     let timer = null;
     let active = false;
+    let flushing = false;
     const pendingTweets = new Set();
     let scan = null;
     let needsScan = false;
@@ -426,6 +585,10 @@
       const settings = Storage.getSettings();
       return !document.hidden && settings.hajbEnabled &&
         (settings.accountActionEnabled || settings.notInterestedEnabled);
+    };
+
+    const syncAdGuard = () => {
+      AdVideoGuard.sync(!document.hidden && storageReady && Storage.getSettings().hajbEnabled);
     };
 
     const isOnlyOwnButtons = (nodes) => {
@@ -463,86 +626,116 @@
 
     const flush = () => {
       if (!active) return;
-      const settings = Storage.getSettings();
-      if (needsScan && !scan) {
-        needsScan = false;
-        scan = getObserveTarget().querySelectorAll(TWEET)[Symbol.iterator]();
-      }
-      const batch = [];
-      while (batch.length < 20) {
-        let tweet;
-        if (pendingTweets.size) {
-          tweet = pendingTweets.values().next().value;
-          pendingTweets.delete(tweet);
-        } else if (scan) {
-          const next = scan.next();
-          if (next.done) { scan = null; break; }
-          tweet = next.value;
-        } else {
-          break;
+      flushing = true;
+      try {
+        const settings = Storage.getSettings();
+        if (needsScan && !scan && !pendingTweets.size) {
+          needsScan = false;
+          scan = getObserveTarget().querySelectorAll(TWEET)[Symbol.iterator]();
         }
-        if (tweet.isConnected && !Mutator.hasIntactControls(tweet, settings)) {
-          batch.push(tweet);
+        let processed = 0;
+        while (processed < 20) {
+          let tweet;
+          if (pendingTweets.size) {
+            tweet = pendingTweets.values().next().value;
+            pendingTweets.delete(tweet);
+          } else if (scan) {
+            const next = scan.next();
+            if (next.done) { scan = null; break; }
+            tweet = next.value;
+          } else {
+            break;
+          }
+          if (tweet.isConnected && !Mutator.hasIntactControls(tweet, settings)) {
+            Mutator.injectTweet(tweet, settings);
+            processed += 1;
+          }
         }
+        if (processed) observer?.takeRecords?.();
+      } finally {
+        flushing = false;
       }
-      if (batch.length) Mutator.injectTweetButtons(batch);
       if (pendingTweets.size || scan || needsScan) schedule();
     };
 
     const collect = (tweet, settings) => {
-      if (!tweet || Mutator.hasIntactControls(tweet, settings)) return;
-      if (pendingTweets.size < 256) pendingTweets.add(tweet);
-      else needsScan = true;
+      if (!tweet || needsScan || Mutator.hasIntactControls(tweet, settings)) return false;
+      if (pendingTweets.size < 256) {
+        const prevSize = pendingTweets.size;
+        pendingTweets.add(tweet);
+        return pendingTweets.size > prevSize;
+      }
+      pendingTweets.clear();
+      needsScan = true;
+      return true;
     };
 
     const handleMutations = (mutations) => {
-      if (!active) return;
+      if (!active || Mutator.isReconciling()) return;
       const settings = Storage.getSettings();
       const seenTargets = mutations.length > 1 ? new Map() : null;
+      let dirty = false;
 
       for (let i = 0; i < mutations.length; i++) {
         const mutation = mutations[i];
         const added = mutation.addedNodes;
         const removed = mutation.removedNodes;
-        const hasAdded = added && added.length > 0;
-        const hasRemoved = removed && removed.length > 0;
+        const addedHasEl = hasElementNode(added);
+        const removedHasEl = hasElementNode(removed);
 
-        if (hasAdded && !hasRemoved && isOnlyOwnButtons(added)) continue;
-        if (!hasAdded && !hasElementNode(removed)) continue;
+        if (!addedHasEl && !removedHasEl) continue;
+        if (addedHasEl && !removedHasEl && isOnlyOwnButtons(added)) continue;
 
         const target = mutation.target;
         if (target && target.nodeType === 1 && isInsideOwnButton(target)) continue;
 
-        let insideTweet = false;
         if (target && target.nodeType === 1) {
           if (seenTargets && seenTargets.has(target)) {
-            insideTweet = seenTargets.get(target);
+            if (seenTargets.get(target) !== 0) continue;
           } else {
             const tweet = target.closest?.(TWEET);
-            insideTweet = Boolean(tweet);
-            if (seenTargets) seenTargets.set(target, insideTweet);
-            if (tweet) collect(tweet, settings);
+            if (tweet) {
+              if (seenTargets) seenTargets.set(target, 1);
+              if (collect(tweet, settings)) dirty = true;
+              continue;
+            }
+            if (!addedHasEl) {
+              if (seenTargets) seenTargets.set(target, 0);
+              continue;
+            }
+            if (target.closest?.(NON_TIMELINE_SELECTOR)) {
+              if (seenTargets) seenTargets.set(target, 2);
+              continue;
+            }
+            if (seenTargets) seenTargets.set(target, 0);
           }
         }
-        if (insideTweet || !hasAdded) continue;
+        if (!addedHasEl) continue;
 
         for (let j = 0; j < added.length; j++) {
           const node = added[j];
           if (node.nodeType !== 1) continue;
           if (node.matches?.(TWEET)) {
-            collect(node, settings);
-          } else if (node.namespaceURI !== SVG_NS && !NON_CONTAINER_TAGS.has(node.tagName) && node.children?.length) {
+            if (collect(node, settings)) dirty = true;
+          } else if (
+            node.namespaceURI !== SVG_NS &&
+            !NON_CONTAINER_TAGS.has(node.tagName) &&
+            node.children?.length &&
+            !node.matches?.(NON_TIMELINE_SELECTOR)
+          ) {
             const tweets = node.querySelectorAll?.(TWEET);
             if (tweets) {
-              for (let k = 0; k < tweets.length; k++) collect(tweets[k], settings);
+              for (let k = 0; k < tweets.length; k++) {
+                if (collect(tweets[k], settings)) dirty = true;
+              }
             }
           }
         }
       }
-      if (pendingTweets.size || needsScan) schedule();
+      if (dirty && !flushing) schedule();
     };
 
-    const stop = () => {
+    const stop = (disableAdGuard = false) => {
       active = false;
       observer?.disconnect();
       if (timer !== null) clearTimeout(timer);
@@ -550,10 +743,12 @@
       pendingTweets.clear();
       scan = null;
       needsScan = false;
+      if (disableAdGuard) AdVideoGuard.sync(false);
     };
 
     const sync = (forceScan = false) => {
-      if (!enabled()) { stop(); return; }
+      syncAdGuard();
+      if (!enabled()) { stop(false); return; }
       if (!active) {
         active = true;
         needsScan = true;
@@ -569,13 +764,14 @@
 
     const handleVisibility = () => {
       if (document.hidden) {
-        stop();
+        stop(true);
         return;
       }
       let forceScan = false;
       if (settingsDirty) {
         settingsDirty = false;
         forceScan = Mutator.reconcileButtons(Storage.getSettings());
+        observer?.takeRecords?.();
       }
       sync(forceScan);
     };
@@ -587,6 +783,7 @@
       const nextDismiss = nextSettings.hajbEnabled && nextSettings.notInterestedEnabled;
 
       Mutator.reconcileButtons(nextSettings);
+      observer?.takeRecords?.();
       const newlyEnabled = (nextAccount && !prevAccount) || (nextDismiss && !prevDismiss);
       sync(newlyEnabled);
     };
@@ -596,7 +793,7 @@
       observer = new MutationObserver(handleMutations);
       onSettingsChanged = handleSettingsChange;
       document.addEventListener('visibilitychange', handleVisibility);
-      globalThis.addEventListener?.('pagehide', stop);
+      globalThis.addEventListener?.('pagehide', () => stop(true));
       globalThis.addEventListener?.('pageshow', handleVisibility);
       sync();
     };

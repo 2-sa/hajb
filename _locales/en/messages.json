@@ -8,7 +8,6 @@
   "blockButtonLabel": { "message": "Block account with one tap" },
   "muteButtonLabel": { "message": "Mute account with one tap" },
   "notInterestedButtonLabel": { "message": "Not interested in this post" },
-  "controlsEyebrow": { "message": "Controls" },
   "buttonsTitle": { "message": "Timeline buttons" },
   "accountButtonTitle": { "message": "Account action" },
   "accountButtonDescription": { "message": "One-tap block or mute" },

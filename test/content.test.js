@@ -136,8 +136,15 @@ class FakeElement {
     this.listeners.set(type, listeners);
   }
 
+  removeEventListener(type, listener) {
+    const listeners = this.listeners.get(type);
+    if (!listeners) return;
+    const index = listeners.indexOf(listener);
+    if (index >= 0) listeners.splice(index, 1);
+  }
+
   async dispatchEvent(event) {
-    const listeners = this.listeners.get(event.type) ?? [];
+    const listeners = [...(this.listeners.get(event.type) ?? [])];
     await Promise.all(listeners.map((listener) => listener(event)));
   }
 
@@ -183,12 +190,20 @@ function descendants(element) {
 
 function matches(element, selector) {
   if (element.nodeType !== 1) return false;
+  if (selector.includes(',')) {
+    return selector.split(',').some((part) => matches(element, part.trim()));
+  }
   if (selector.startsWith('.')) return element.className.split(/\s+/).includes(selector.slice(1));
   const testIdMatch = selector.match(/^\[data-testid="([^"]+)"\]$/);
   if (testIdMatch) return element.getAttribute('data-testid') === testIdMatch[1];
   const roleMatch = selector.match(/^\[role="([^"]+)"\]$/);
   if (roleMatch) return element.getAttribute('role') === roleMatch[1];
   if (selector === 'a[role="link"]') return element.tagName === 'A' && element.getAttribute('role') === 'link';
+  if (selector === 'a[href]') return element.tagName === 'A' && element.getAttribute('href') !== null;
+  if (selector === 'header[role="banner"]') {
+    return element.tagName === 'HEADER' && element.getAttribute('role') === 'banner';
+  }
+  if (/^[a-z]+$/i.test(selector)) return element.tagName === selector.toUpperCase();
   if (selector.startsWith('article[data-testid="tweet"]')) {
     return element.tagName === 'ARTICLE' && element.getAttribute('data-testid') === 'tweet';
   }
@@ -295,6 +310,7 @@ function createPage(actionType = 'block', {
     createElementNS,
     getElementById: (id) => byId.get(id) ?? null,
     addEventListener: (type, listener) => body.addEventListener(type, listener),
+    removeEventListener: (type, listener) => body.removeEventListener(type, listener),
     querySelector: (selector) => body.querySelector(selector),
     querySelectorAll: (selector) => body.querySelectorAll(selector)
   };
@@ -350,6 +366,9 @@ function createPage(actionType = 'block', {
     }
     disconnect() {
       this.active = false;
+    }
+    takeRecords() {
+      return [];
     }
   }
   let nextTimerId = 1;
@@ -946,3 +965,413 @@ test('action buttons enable CSS containment and omit unused hidden override', ()
   assert.match(contentStyles, /\.hajb-action-btn\s*\{[^}]*contain:\s*layout style paint;/s);
   assert.doesNotMatch(contentStyles, /\.hajb-action-btn\[hidden\]/);
 });
+
+function createVideoClickEvent(target, type = 'click', button = 0) {
+  return {
+    type,
+    button,
+    target,
+    defaultPrevented: false,
+    propagationStopped: false,
+    immediatePropagationStopped: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() { this.propagationStopped = true; },
+    stopImmediatePropagation() { this.immediatePropagationStopped = true; }
+  };
+}
+
+function attachFakeVideo(parent, createElement) {
+  const video = createElement('video');
+  video.paused = true;
+  video.playCalls = 0;
+  video.pauseCalls = 0;
+  video.play = () => {
+    video.playCalls += 1;
+    video.paused = false;
+    return Promise.resolve();
+  };
+  video.pause = () => {
+    video.pauseCalls += 1;
+    video.paused = true;
+  };
+  parent.append(video);
+  return video;
+}
+
+test('intercepts clicks on promoted ad video cards and toggles playback instead of opening the ad', async () => {
+  const page = createPage('block');
+  const tweet = page.document.querySelector('article[data-testid="tweet"]');
+
+  const adBadge = page.document.createElement('span');
+  adBadge.textContent = 'الإعلان';
+  tweet.append(adBadge);
+
+  const cardWrapper = page.document.createElement('div');
+  cardWrapper.setAttribute('data-testid', 'card.wrapper');
+  const mediaLink = page.document.createElement('a');
+  mediaLink.setAttribute('href', 'https://t.co/ad-landing');
+  const media = page.document.createElement('div');
+  media.setAttribute('data-testid', 'card.layoutLarge.media');
+  const videoPlayer = page.document.createElement('div');
+  videoPlayer.setAttribute('data-testid', 'videoPlayer');
+  const video = attachFakeVideo(videoPlayer, page.document.createElement);
+  const overlay = page.document.createElement('div');
+  videoPlayer.append(overlay);
+
+  const muteBtn = page.document.createElement('button');
+  muteBtn.setAttribute('aria-label', 'Mute');
+  videoPlayer.append(muteBtn);
+
+  const detailCta = page.document.createElement('a');
+  detailCta.setAttribute('data-testid', 'card.layoutLarge.detail');
+  detailCta.setAttribute('href', 'https://t.co/ad-landing');
+  detailCta.textContent = 'تسوّق الآن';
+
+  media.append(videoPlayer);
+  mediaLink.append(media);
+  cardWrapper.append(mediaLink);
+  cardWrapper.append(detailCta);
+  tweet.append(cardWrapper);
+
+  // Clicking the video surface plays the video and blocks ad navigation
+  const firstClick = createVideoClickEvent(overlay);
+  await page.document.body.dispatchEvent(firstClick);
+  assert.equal(firstClick.defaultPrevented, true);
+  assert.equal(firstClick.propagationStopped, true);
+  assert.equal(firstClick.immediatePropagationStopped, true);
+  assert.equal(video.playCalls, 1);
+  assert.equal(video.paused, false);
+
+  // Clicking again pauses the video and still blocks ad navigation
+  const secondClick = createVideoClickEvent(video);
+  await page.document.body.dispatchEvent(secondClick);
+  assert.equal(secondClick.defaultPrevented, true);
+  assert.equal(video.pauseCalls, 1);
+  assert.equal(video.paused, true);
+
+  // Middle-clicking blocks navigation without toggling playback
+  const middleClick = createVideoClickEvent(overlay, 'auxclick', 1);
+  await page.document.body.dispatchEvent(middleClick);
+  assert.equal(middleClick.defaultPrevented, true);
+  assert.equal(video.playCalls, 1);
+
+  // Clicking a text node inside an overlay still intercepts and toggles playback
+  const textNodeTarget = { nodeType: 3, parentElement: overlay };
+  const textClick = createVideoClickEvent(textNodeTarget);
+  await page.document.body.dispatchEvent(textClick);
+  assert.equal(textClick.defaultPrevented, true);
+  assert.equal(video.playCalls, 2);
+  assert.equal(video.paused, false);
+
+  // Clicking native video controls (mute button) is allowed through
+  const muteClick = createVideoClickEvent(muteBtn);
+  await page.document.body.dispatchEvent(muteClick);
+  assert.equal(muteClick.defaultPrevented, false);
+
+  // Clicking the explicit CTA below the video is allowed through
+  const ctaClick = createVideoClickEvent(detailCta);
+  await page.document.body.dispatchEvent(ctaClick);
+  assert.equal(ctaClick.defaultPrevented, false);
+});
+
+test('does not intercept clicks on normal non-ad tweet videos or when master switch is paused', async () => {
+  const page = createPage('block');
+  const tweet = page.document.querySelector('article[data-testid="tweet"]');
+
+  const videoPlayer = page.document.createElement('div');
+  videoPlayer.setAttribute('data-testid', 'videoPlayer');
+  const video = attachFakeVideo(videoPlayer, page.document.createElement);
+  const captionSpan = page.document.createElement('span');
+  captionSpan.textContent = 'Ad';
+  videoPlayer.append(captionSpan);
+  tweet.append(videoPlayer);
+
+  // Normal tweet video is untouched (even if video captions say "Ad")
+  const normalClick = createVideoClickEvent(video);
+  await page.document.body.dispatchEvent(normalClick);
+  assert.equal(normalClick.defaultPrevented, false);
+  assert.equal(video.playCalls, 0);
+
+  // Even if tweet body text or a quoted tweet literally says "Ad", it is not treated as a promoted indicator
+  const tweetText = page.document.createElement('div');
+  tweetText.setAttribute('data-testid', 'tweetText');
+  const bodySpan = page.document.createElement('span');
+  bodySpan.textContent = 'Ad';
+  tweetText.append(bodySpan);
+  tweet.append(tweetText);
+
+  const quote = page.document.createElement('div');
+  quote.setAttribute('role', 'blockquote');
+  const quoteSpan = page.document.createElement('span');
+  quoteSpan.textContent = 'الإعلان';
+  quote.append(quoteSpan);
+  tweet.append(quote);
+
+  const falsePositiveCheck = createVideoClickEvent(video);
+  await page.document.body.dispatchEvent(falsePositiveCheck);
+  assert.equal(falsePositiveCheck.defaultPrevented, false);
+
+  // Promoted indicator enables interception, and pausing hajbEnabled disables it
+  const promoted = page.document.createElement('div');
+  promoted.setAttribute('data-testid', 'placementTracking');
+  tweet.append(promoted);
+
+  const adClick = createVideoClickEvent(video);
+  await page.document.body.dispatchEvent(adClick);
+  assert.equal(adClick.defaultPrevented, true);
+  assert.equal(video.playCalls, 1);
+
+  page.emitSettingChange('hajbEnabled', false);
+  const pausedExtensionClick = createVideoClickEvent(video);
+  await page.document.body.dispatchEvent(pausedExtensionClick);
+  assert.equal(pausedExtensionClick.defaultPrevented, false);
+});
+
+test('skips pure TextNode mutations without closest walks or scheduled timers', () => {
+  const page = createPage('block', { deferTimers: true });
+  page.flushTimers();
+  const tweet = page.document.querySelector('article[data-testid="tweet"]');
+  const user = tweet.querySelector('[data-testid="User-Name"]');
+  let closestCalls = 0;
+  const originalClosest = user.closest.bind(user);
+  user.closest = (selector) => { closestCalls += 1; return originalClosest(selector); };
+
+  page.dispatchRawMutations([{
+    target: user,
+    addedNodes: [{ nodeType: 3 }],
+    removedNodes: [{ nodeType: 3 }]
+  }]);
+
+  assert.equal(closestCalls, 0);
+  assert.equal(page.pendingTimerCount(), 0);
+});
+
+test('skips non-timeline chrome containers without querying for tweets', () => {
+  const page = createPage('block', { deferTimers: true, withReactRoot: true });
+  page.flushTimers();
+
+  for (const [tag, attr, value] of [
+    ['div', 'data-testid', 'sidebarColumn'],
+    ['div', 'data-testid', 'DMDrawer'],
+    ['header', 'role', 'banner']
+  ]) {
+    const chromeNode = page.document.createElement(tag);
+    chromeNode.setAttribute(attr, value);
+    const child = page.document.createElement('div');
+    chromeNode.append(child);
+    let qsaCalls = 0;
+    const childToAdd = page.document.createElement('div');
+    childToAdd.append(page.document.createElement('div'));
+    childToAdd.querySelectorAll = () => { qsaCalls += 1; return []; };
+
+    page.tweetContainer.append(chromeNode);
+    page.dispatchRawMutations([{
+      target: chromeNode,
+      addedNodes: [childToAdd],
+      removedNodes: []
+    }]);
+    assert.equal(qsaCalls, 0, `${value} mutations must skip tweet queries`);
+  }
+
+  const sidebarNode = page.document.createElement('div');
+  sidebarNode.setAttribute('data-testid', 'sidebarColumn');
+  sidebarNode.append(page.document.createElement('div'));
+  let directQsaCalls = 0;
+  sidebarNode.querySelectorAll = () => { directQsaCalls += 1; return []; };
+  page.dispatchRawMutations([{
+    target: page.tweetContainer,
+    addedNodes: [sidebarNode],
+    removedNodes: []
+  }]);
+  assert.equal(directQsaCalls, 0);
+});
+
+test('intercepts full-surface sibling role=button overlays on ad videos while allowing small labeled controls', async () => {
+  const page = createPage('block');
+  const tweet = page.document.querySelector('article[data-testid="tweet"]');
+  const promoted = page.document.createElement('div');
+  promoted.setAttribute('data-testid', 'placementTracking');
+  tweet.append(promoted);
+
+  const videoPlayer = page.document.createElement('div');
+  videoPlayer.setAttribute('data-testid', 'videoPlayer');
+  const video = attachFakeVideo(videoPlayer, page.document.createElement);
+  video.getBoundingClientRect = () => ({ width: 400, height: 300 });
+
+  const bareOverlay = page.document.createElement('div');
+  bareOverlay.setAttribute('role', 'button');
+
+  const labeledLargeOverlay = page.document.createElement('div');
+  labeledLargeOverlay.setAttribute('role', 'button');
+  labeledLargeOverlay.setAttribute('aria-label', 'Open website');
+  labeledLargeOverlay.getBoundingClientRect = () => ({ width: 390, height: 290 });
+
+  const smallControl = page.document.createElement('div');
+  smallControl.setAttribute('role', 'button');
+  smallControl.setAttribute('aria-label', 'Mute');
+  smallControl.getBoundingClientRect = () => ({ width: 36, height: 36 });
+
+  videoPlayer.append(bareOverlay);
+  videoPlayer.append(labeledLargeOverlay);
+  videoPlayer.append(smallControl);
+  tweet.append(videoPlayer);
+
+  const bareClick = createVideoClickEvent(bareOverlay);
+  await page.document.body.dispatchEvent(bareClick);
+  assert.equal(bareClick.defaultPrevented, true);
+  assert.equal(video.playCalls, 1);
+
+  const largeClick = createVideoClickEvent(labeledLargeOverlay);
+  await page.document.body.dispatchEvent(largeClick);
+  assert.equal(largeClick.defaultPrevented, true);
+  assert.equal(video.pauseCalls, 1);
+
+  const controlClick = createVideoClickEvent(smallControl);
+  await page.document.body.dispatchEvent(controlClick);
+  assert.equal(controlClick.defaultPrevented, false);
+});
+
+test('ignores non-ad internal card.wrapper video cards without external links or CTA detail bars', async () => {
+  const page = createPage('block');
+  const tweet = page.document.querySelector('article[data-testid="tweet"]');
+
+  const cardWrapper = page.document.createElement('div');
+  cardWrapper.setAttribute('data-testid', 'card.wrapper');
+  const internalLink = page.document.createElement('a');
+  internalLink.setAttribute('href', 'https://x.com/i/broadcasts/123');
+  const media = page.document.createElement('div');
+  media.setAttribute('data-testid', 'card.layoutLarge.media');
+  const video = attachFakeVideo(media, page.document.createElement);
+  internalLink.append(media);
+  cardWrapper.append(internalLink);
+  tweet.append(cardWrapper);
+
+  const click = createVideoClickEvent(video);
+  await page.document.body.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, false);
+  assert.equal(video.playCalls, 0);
+});
+
+test('gates AdVideoGuard on storageReady, keeps it active without timeline buttons, and detaches when hidden or paused', async () => {
+  const deferred = createPage('block', {
+    deferStorageRead: true,
+    storedSettings: { hajbEnabled: false }
+  });
+  const deferredTweet = deferred.document.querySelector('article[data-testid="tweet"]');
+  const deferredPromo = deferred.document.createElement('div');
+  deferredPromo.setAttribute('data-testid', 'placementTracking');
+  deferredTweet.append(deferredPromo);
+  const deferredPlayer = deferred.document.createElement('div');
+  deferredPlayer.setAttribute('data-testid', 'videoPlayer');
+  const deferredVideo = attachFakeVideo(deferredPlayer, deferred.document.createElement);
+  deferredTweet.append(deferredPlayer);
+
+  const beforeReadyClick = createVideoClickEvent(deferredVideo);
+  await deferred.document.body.dispatchEvent(beforeReadyClick);
+  assert.equal(beforeReadyClick.defaultPrevented, false);
+
+  deferred.completeStorageRead();
+  const afterDisabledReadyClick = createVideoClickEvent(deferredVideo);
+  await deferred.document.body.dispatchEvent(afterDisabledReadyClick);
+  assert.equal(afterDisabledReadyClick.defaultPrevented, false);
+
+  const buttonsOff = createPage('block', {
+    storedSettings: { hajbEnabled: true, accountActionEnabled: false, notInterestedEnabled: false }
+  });
+  assert.equal(buttonsOff.activeObservers(), 0);
+  const tweet = buttonsOff.document.querySelector('article[data-testid="tweet"]');
+  const promo = buttonsOff.document.createElement('div');
+  promo.setAttribute('data-testid', 'placementTracking');
+  tweet.append(promo);
+  const player = buttonsOff.document.createElement('div');
+  player.setAttribute('data-testid', 'videoPlayer');
+  const video = attachFakeVideo(player, buttonsOff.document.createElement);
+  tweet.append(player);
+
+  const activeClick = createVideoClickEvent(video);
+  await buttonsOff.document.body.dispatchEvent(activeClick);
+  assert.equal(activeClick.defaultPrevented, true);
+
+  await buttonsOff.setHidden(true);
+  const hiddenClick = createVideoClickEvent(video);
+  await buttonsOff.document.body.dispatchEvent(hiddenClick);
+  assert.equal(hiddenClick.defaultPrevented, false);
+
+  await buttonsOff.setHidden(false);
+  const resumedClick = createVideoClickEvent(video);
+  await buttonsOff.document.body.dispatchEvent(resumedClick);
+  assert.equal(resumedClick.defaultPrevented, true);
+
+  buttonsOff.emitSettingChange('hajbEnabled', false);
+  const pausedClick = createVideoClickEvent(video);
+  await buttonsOff.document.body.dispatchEvent(pausedClick);
+  assert.equal(pausedClick.defaultPrevented, false);
+});
+
+test('uses confirmationSheetConfirm for block and dismisses confirmationSheetCancel on failure', async () => {
+  const successPage = createPage('block', {
+    menuItemTexts: ['Block @alice'],
+    withLayers: true
+  });
+  const successTweet = successPage.document.querySelector('article[data-testid="tweet"]');
+  const successCaret = successPage.document.querySelector('[data-testid="caret"]');
+  const openSuccessMenu = successCaret.onClick;
+  let confirmClicked = 0;
+  successCaret.onClick = () => {
+    openSuccessMenu();
+    const blockMenuItem = successPage.document.querySelector('[data-testid="Dropdown"]').querySelectorAll('[role="menuitem"]')[0];
+    blockMenuItem.onClick = () => {
+      const dialog = successPage.document.createElement('div');
+      dialog.setAttribute('data-testid', 'confirmationSheetDialog');
+      const confirmBtn = successPage.document.createElement('button');
+      confirmBtn.setAttribute('data-testid', 'confirmationSheetConfirm');
+      confirmBtn.textContent = 'Confirm';
+      confirmBtn.onClick = () => { confirmClicked += 1; };
+      dialog.append(confirmBtn);
+      successPage.layers.append(dialog);
+    };
+  };
+
+  await successPage.document.body.dispatchEvent({
+    type: 'click',
+    target: successPage.document.querySelector('.hajb-account-action-btn'),
+    preventDefault() {},
+    stopPropagation() {}
+  });
+  assert.equal(confirmClicked, 1);
+  assert.equal(successTweet.style.display, 'none');
+
+  const failPage = createPage('block', {
+    menuItemTexts: ['Block @alice'],
+    withLayers: true
+  });
+  const failTweet = failPage.document.querySelector('article[data-testid="tweet"]');
+  const failCaret = failPage.document.querySelector('[data-testid="caret"]');
+  const openFailMenu = failCaret.onClick;
+  let cancelClicked = 0;
+  failCaret.onClick = () => {
+    openFailMenu();
+    const failMenuItem = failPage.document.querySelector('[data-testid="Dropdown"]').querySelectorAll('[role="menuitem"]')[0];
+    failMenuItem.onClick = () => {
+      const dialog = failPage.document.createElement('div');
+      dialog.setAttribute('data-testid', 'confirmationSheetDialog');
+      const cancelBtn = failPage.document.createElement('button');
+      cancelBtn.setAttribute('data-testid', 'confirmationSheetCancel');
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.onClick = () => { cancelClicked += 1; };
+      dialog.append(cancelBtn);
+      failPage.layers.append(dialog);
+    };
+  };
+
+  await failPage.document.body.dispatchEvent({
+    type: 'click',
+    target: failPage.document.querySelector('.hajb-account-action-btn'),
+    preventDefault() {},
+    stopPropagation() {}
+  });
+  assert.equal(cancelClicked, 1);
+  assert.notEqual(failTweet.style.display, 'none');
+});
+
+

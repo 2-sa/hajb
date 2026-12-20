@@ -8,7 +8,6 @@
   "blockButtonLabel": { "message": "حظر الحساب بنقرة واحدة" },
   "muteButtonLabel": { "message": "كتم الحساب بنقرة واحدة" },
   "notInterestedButtonLabel": { "message": "غير مهتم بهذا المنشور" },
-  "controlsEyebrow": { "message": "التحكم" },
   "buttonsTitle": { "message": "أزرار الخط الزمني" },
   "accountButtonTitle": { "message": "إجراء الحساب" },
   "accountButtonDescription": { "message": "زر مباشر للحظر أو الكتم" },

@@ -181,6 +181,7 @@ test('uses the Arabic fallback direction for unsupported browser locales', () =>
 test('prunes stats and unused locale message keys from both locales', () => {
   const removedKeys = [
     'modeEyebrow',
+    'controlsEyebrow',
     'actionTypeLabel',
     'privacyNote',
     'statsEyebrow',
@@ -196,3 +197,66 @@ test('prunes stats and unused locale message keys from both locales', () => {
     assert.equal(Object.hasOwn(enLocale, key), false, `en locale still contains ${key}`);
   }
 });
+
+test('localizes status elements upfront and falls back to defaults on storage runtime.lastError', () => {
+  assert.match(popupMarkup, /id="masterStatus"[^>]*data-i18n="activeLabel"/);
+  assert.match(popupMarkup, /id="footerStatus"[^>]*data-i18n="activeFooterStatus"/);
+  assert.doesNotMatch(popupMarkup, /feature-card--compact/);
+
+  const actionInputs = [createElement('block'), createElement('mute')];
+  const ids = Object.fromEntries([
+    'hajbEnabled',
+    'accountActionEnabled',
+    'notInterestedEnabled',
+    'accountFeatureCard',
+    'notInterestedFeatureCard',
+    'masterStatus',
+    'statusDot',
+    'footerStatus'
+  ].map((id) => [id, createElement()]));
+  const messages = {
+    activeLabel: 'Active',
+    pausedLabel: 'Paused',
+    activeFooterStatus: 'Active locally',
+    pausedFooterStatus: 'Paused locally'
+  };
+  let lastErrorRead = 0;
+  const document = {
+    documentElement: { lang: 'ar', dir: 'rtl' },
+    addEventListener(type, listener) { if (type === 'DOMContentLoaded') listener(); },
+    getElementById(id) { return ids[id] ?? null; },
+    querySelectorAll(selector) {
+      if (selector === 'input[name="actionType"]') return actionInputs;
+      return [];
+    }
+  };
+  const chrome = {
+    runtime: {
+      get lastError() {
+        lastErrorRead += 1;
+        return { message: 'storage error' };
+      }
+    },
+    i18n: {
+      getMessage(key) { return messages[key] ?? ''; },
+      getUILanguage() { return 'en-US'; }
+    },
+    storage: {
+      local: {
+        get(_defaults, callback) {
+          callback({ hajbEnabled: false, actionType: 'mute' });
+        },
+        set() {}
+      }
+    }
+  };
+
+  vm.runInNewContext(popupScript, { chrome, document, console: { error() {} } });
+  assert.ok(lastErrorRead >= 1);
+  assert.equal(ids.hajbEnabled.checked, true);
+  assert.equal(actionInputs[0].checked, true);
+  assert.equal(actionInputs[1].checked, false);
+  assert.equal(ids.masterStatus.textContent, 'Active');
+  assert.equal(ids.footerStatus.textContent, 'Active locally');
+});
+

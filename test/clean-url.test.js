@@ -91,3 +91,48 @@ test('bails out without URL parsing for non-matching text and parses each candid
   await page.clipboard.writeText('https://x.com/alice/status/123?lang=ar');
   assert.equal(page.getUrlParseCount(), 2);
 });
+
+test('preserves trailing punctuation and skips URL parsing for non-X candidates in multi-URL text', async () => {
+  const page = setup();
+  await page.clipboard.writeText('(https://x.com/alice/status/123?s=20).');
+  assert.equal(page.writes.at(-1), '(https://x.com/alice/status/123).');
+
+  const before = page.getUrlParseCount();
+  await page.clipboard.writeText('https://example.com/a?s=1 https://x.com/bob/status/456?t=2, https://other.test/b?utm_source=x');
+  assert.equal(page.writes.at(-1), 'https://example.com/a?s=1 https://x.com/bob/status/456, https://other.test/b?utm_source=x');
+  assert.equal(page.getUrlParseCount() - before, 1);
+});
+
+test('falls back to getSelection for non-text inputs with null selectionStart and survives read-only clipboard.writeText', () => {
+  const inputPage = setup({
+    selection: 'https://x.com/carol/status/789?s=20',
+    activeElement: { tagName: 'INPUT', value: 'https://x.com/should-not-copy/status/1?s=20', selectionStart: null, selectionEnd: null }
+  });
+  assert.deepEqual(inputPage.copy(), {
+    output: 'https://x.com/carol/status/789',
+    prevented: true
+  });
+
+  const listeners = {};
+  const clipboard = {};
+  Object.defineProperty(clipboard, 'writeText', {
+    value: () => Promise.resolve(),
+    writable: false,
+    configurable: false
+  });
+  vm.runInNewContext(script, {
+    URL,
+    navigator: { clipboard },
+    getSelection: () => 'https://x.com/dave/status/321?t=xyz',
+    document: { activeElement: null, addEventListener: (type, cb) => { listeners[type] = cb; } }
+  });
+  let output = '';
+  let prevented = false;
+  listeners.copy({
+    clipboardData: { getData: () => '', setData: (_type, value) => { output = value; } },
+    preventDefault: () => { prevented = true; }
+  });
+  assert.equal(output, 'https://x.com/dave/status/321');
+  assert.equal(prevented, true);
+});
+

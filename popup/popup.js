@@ -26,6 +26,12 @@ document.addEventListener('DOMContentLoaded', () => {
     statusDot: document.getElementById('statusDot'),
     footerStatus: document.getElementById('footerStatus')
   };
+  const statusMessages = {
+    activeLabel: chrome.i18n.getMessage('activeLabel'),
+    pausedLabel: chrome.i18n.getMessage('pausedLabel'),
+    activeFooterStatus: chrome.i18n.getMessage('activeFooterStatus'),
+    pausedFooterStatus: chrome.i18n.getMessage('pausedFooterStatus')
+  };
   const actionInputs = [...document.querySelectorAll('input[name="actionType"]')];
   let state = { ...DEFAULT_SETTINGS };
 
@@ -46,8 +52,8 @@ document.addEventListener('DOMContentLoaded', () => {
       input.disabled = !accountActive;
     });
 
-    elements.masterStatus.textContent = chrome.i18n.getMessage(active ? 'activeLabel' : 'pausedLabel');
-    elements.footerStatus.textContent = chrome.i18n.getMessage(active ? 'activeFooterStatus' : 'pausedFooterStatus');
+    elements.masterStatus.textContent = active ? statusMessages.activeLabel : statusMessages.pausedLabel;
+    elements.footerStatus.textContent = active ? statusMessages.activeFooterStatus : statusMessages.pausedFooterStatus;
   };
 
   const saveBooleanSetting = (key, value) => {
@@ -57,11 +63,13 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   chrome.storage.local.get(DEFAULT_SETTINGS, (data) => {
-    state = {
-      ...DEFAULT_SETTINGS,
-      ...data,
-      actionType: data?.actionType === 'mute' ? 'mute' : 'block'
-    };
+    state = (chrome.runtime?.lastError || !data)
+      ? { ...DEFAULT_SETTINGS }
+      : {
+          ...DEFAULT_SETTINGS,
+          ...data,
+          actionType: data.actionType === 'mute' ? 'mute' : 'block'
+        };
     renderControls();
   });
 
