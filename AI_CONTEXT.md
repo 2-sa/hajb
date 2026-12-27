@@ -57,10 +57,7 @@ Static `content_scripts` in `manifest.json` target only explicit HTTPS X/Twitter
 ### 11. Action Completion Limitation
 The automation treats completion of menu/confirmation clicks as success without verifying server acceptance.
 
-### 12. Ad Video Click Guard & Confirmation Sheet Hardening
-- `AdVideoGuard` attaches capture-phase `click` and `auxclick` listeners only when `!document.hidden && storageReady && settings.hajbEnabled`, keeping them active even if both timeline button switches are off, and detaching/resetting its `WeakMap` cache when paused, hidden, or on `pagehide`.
-- Allows genuine player controls (`button`, `[role="slider"]`, `[role="progressbar"]`, `[role="menuitem"]`, `input`, and small `[role="button"]` elements with `aria-label`) while intercepting full-surface sibling `role="button"` overlays over promoted/external videos to toggle playback instead of opening ad landing pages.
-- Treats `[data-testid="card.wrapper"]` video cards as ad/website cards only when they contain an external/redirect link or CTA detail bar (`card.layoutLarge.detail` / `card.layoutSmall.detail`), checks `[data-testid="placementTracking"], [data-testid="promotedIndicator"]` dynamically, and caches `hasAdLabel` results per tweet in a `WeakMap` (scanning the caret header first before falling back to the tweet subtree, excluding video captions, tweet text, usernames, and quoted tweets).
+### 12. Confirmation Sheet Hardening
 - Block confirmation prefers `[data-testid="confirmationSheetConfirm"]` before falling back to `button, [role="button"]` text matching, and failures dismiss `[data-testid="confirmationSheetCancel"]` before falling back to closing `[data-testid="Dropdown"]`.
 
 **Summary for maintainers:** Keep background memory at 0 MB, keep timeline observer work zero-allocation and bounded, remove disabled buttons from DOM, and run `npm test && npm run check` after behavior changes.

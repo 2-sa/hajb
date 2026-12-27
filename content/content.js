@@ -7,13 +7,7 @@
   const NOT_INTERESTED_BUTTON_CLASS = 'hajb-not-interested-btn';
   const BIDI_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
   const WHITESPACE = /\s+/g;
-  const VIDEO_CONTAINER_SELECTOR = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="card.layoutLarge.media"], [data-testid="card.layoutSmall.media"]';
-  const NATIVE_VIDEO_CONTROL_SELECTOR = 'button, [role="slider"], [role="progressbar"], [role="menuitem"], input';
-  const ROLE_BUTTON_SELECTOR = '[role="button"]';
-  const CARD_DETAIL_SELECTOR = '[data-testid="card.layoutLarge.detail"], [data-testid="card.layoutSmall.detail"]';
   const NON_TIMELINE_SELECTOR = '[data-testid="sidebarColumn"], [data-testid="DMDrawer"], header[role="banner"]';
-  const AD_INDICATOR_SELECTOR = '[data-testid="placementTracking"], [data-testid="promotedIndicator"]';
-  const AD_LABELS = new Set(['ad', 'promoted', 'الإعلان', 'إعلان', 'مروج', 'مروّج', 'مُروَّج']);
   const SETTING_KEYS = ['actionType', 'hajbEnabled', 'accountActionEnabled', 'notInterestedEnabled'];
   const DEFAULT_SETTINGS = Object.freeze({
     actionType: 'block',
@@ -428,147 +422,6 @@
     return { injectTweet, hasIntactControls, reconcileButtons, isReconciling: () => reconciling };
   })();
 
-  // 3b. Ad Video Click Guard
-  const AdVideoGuard = (() => {
-    let active = false;
-    let adTweetCache = new WeakMap();
-
-    const normalizeLabelText = (text) => (text || '')
-      .replace(BIDI_MARKS, '')
-      .trim()
-      .replace(WHITESPACE, ' ')
-      .toLocaleLowerCase();
-
-    const isExternalAdHref = (href) => {
-      if (!href) return false;
-      if (href.startsWith('/i/redirect')) return true;
-      try {
-        const parsed = new URL(href, globalThis.location?.href || 'https://x.com');
-        const host = parsed.hostname.toLowerCase();
-        if (host === 't.co' || host.endsWith('.t.co')) return true;
-        return host !== 'x.com' && !host.endsWith('.x.com') &&
-          host !== 'twitter.com' && !host.endsWith('.twitter.com');
-      } catch {
-        return false;
-      }
-    };
-
-    const hasAdLabelInRoot = (root, videoContainer) => {
-      const spans = root.querySelectorAll('span');
-      for (let i = 0; i < spans.length; i++) {
-        const span = spans[i];
-        if (span.children?.length) continue;
-        const raw = span.textContent;
-        if (!raw || raw.length > 24) continue;
-        if (videoContainer.contains(span)) continue;
-        if (span.closest?.('[data-testid="tweetText"], [data-testid="User-Name"], [role="blockquote"]')) continue;
-        if (AD_LABELS.has(normalizeLabelText(raw))) return true;
-      }
-      return false;
-    };
-
-    const hasAdLabel = (tweet, videoContainer) => {
-      const caret = tweet.querySelector('[data-testid="caret"]');
-      const header = caret?.parentElement?.parentElement;
-      if (header && header !== tweet && tweet.contains(header) && hasAdLabelInRoot(header, videoContainer)) {
-        return true;
-      }
-      return hasAdLabelInRoot(tweet, videoContainer);
-    };
-
-    const hasExternalCardAction = (cardWrapper) => {
-      if (cardWrapper.querySelector(CARD_DETAIL_SELECTOR)) return true;
-      const links = cardWrapper.querySelectorAll('a[href]');
-      for (let i = 0; i < links.length; i++) {
-        if (isExternalAdHref(links[i].getAttribute?.('href'))) return true;
-      }
-      return false;
-    };
-
-    const isGenuineVideoControl = (target, videoContainer, video) => {
-      const nativeControl = target.closest?.(NATIVE_VIDEO_CONTROL_SELECTOR);
-      if (nativeControl && videoContainer.contains(nativeControl) && !nativeControl.contains(video)) {
-        return true;
-      }
-      const roleButton = target.closest?.(ROLE_BUTTON_SELECTOR);
-      if (!roleButton || !videoContainer.contains(roleButton) || roleButton.contains(video)) {
-        return false;
-      }
-      if (typeof roleButton.getBoundingClientRect === 'function' && typeof video.getBoundingClientRect === 'function') {
-        const btnRect = roleButton.getBoundingClientRect();
-        const vidRect = video.getBoundingClientRect();
-        if (vidRect.width > 0 && vidRect.height > 0 &&
-          btnRect.width >= vidRect.width * 0.5 && btnRect.height >= vidRect.height * 0.5) {
-          return false;
-        }
-      }
-      return Boolean(roleButton.getAttribute?.('aria-label'));
-    };
-
-    const isAdOrWebsiteVideo = (tweet, videoContainer, target) => {
-      const cardWrapper = videoContainer.closest?.('[data-testid="card.wrapper"]');
-      if (cardWrapper && hasExternalCardAction(cardWrapper)) return true;
-      const link = target.closest?.('a[href]');
-      if (link && tweet.contains(link) && isExternalAdHref(link.getAttribute?.('href'))) return true;
-      if (tweet.querySelector(AD_INDICATOR_SELECTOR)) return true;
-      const cached = adTweetCache.get(tweet);
-      if (cached !== undefined) return cached;
-      const isAd = hasAdLabel(tweet, videoContainer);
-      adTweetCache.set(tweet, isAd);
-      return isAd;
-    };
-
-    const handleAdVideoClick = (e) => {
-      if (!storageReady || !Storage.getSettings().hajbEnabled) return;
-      const rawTarget = e.target;
-      const target = rawTarget?.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
-      if (!target || target.nodeType !== 1) return;
-
-      const videoContainer = target.tagName === 'VIDEO'
-        ? (target.closest?.(VIDEO_CONTAINER_SELECTOR) || target.parentElement)
-        : target.closest?.(VIDEO_CONTAINER_SELECTOR);
-      if (!videoContainer) return;
-
-      const video = target.tagName === 'VIDEO' ? target : videoContainer.querySelector('video');
-      if (!video) return;
-
-      if (isGenuineVideoControl(target, videoContainer, video)) return;
-
-      const tweet = videoContainer.closest?.(TWEET);
-      if (!tweet || !isAdOrWebsiteVideo(tweet, videoContainer, target)) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation?.();
-
-      if (e.type === 'click' && (e.button ?? 0) === 0) {
-        if (video.paused) {
-          const playResult = video.play?.();
-          if (playResult && typeof playResult.catch === 'function') {
-            playResult.catch(() => {});
-          }
-        } else {
-          video.pause?.();
-        }
-      }
-    };
-
-    const sync = (enabled) => {
-      if (enabled && !active) {
-        active = true;
-        document.addEventListener('click', handleAdVideoClick, true);
-        document.addEventListener('auxclick', handleAdVideoClick, true);
-      } else if (!enabled && active) {
-        active = false;
-        document.removeEventListener?.('click', handleAdVideoClick, true);
-        document.removeEventListener?.('auxclick', handleAdVideoClick, true);
-        adTweetCache = new WeakMap();
-      }
-    };
-
-    return { sync };
-  })();
-
   // 4. Observer
   const Observer = (() => {
     let observer = null;
@@ -585,10 +438,6 @@
       const settings = Storage.getSettings();
       return !document.hidden && settings.hajbEnabled &&
         (settings.accountActionEnabled || settings.notInterestedEnabled);
-    };
-
-    const syncAdGuard = () => {
-      AdVideoGuard.sync(!document.hidden && storageReady && Storage.getSettings().hajbEnabled);
     };
 
     const isOnlyOwnButtons = (nodes) => {
@@ -735,7 +584,7 @@
       if (dirty && !flushing) schedule();
     };
 
-    const stop = (disableAdGuard = false) => {
+    const stop = () => {
       active = false;
       observer?.disconnect();
       if (timer !== null) clearTimeout(timer);
@@ -743,12 +592,10 @@
       pendingTweets.clear();
       scan = null;
       needsScan = false;
-      if (disableAdGuard) AdVideoGuard.sync(false);
     };
 
     const sync = (forceScan = false) => {
-      syncAdGuard();
-      if (!enabled()) { stop(false); return; }
+      if (!enabled()) { stop(); return; }
       if (!active) {
         active = true;
         needsScan = true;
@@ -764,7 +611,7 @@
 
     const handleVisibility = () => {
       if (document.hidden) {
-        stop(true);
+        stop();
         return;
       }
       let forceScan = false;
@@ -793,7 +640,7 @@
       observer = new MutationObserver(handleMutations);
       onSettingsChanged = handleSettingsChange;
       document.addEventListener('visibilitychange', handleVisibility);
-      globalThis.addEventListener?.('pagehide', () => stop(true));
+      globalThis.addEventListener?.('pagehide', stop);
       globalThis.addEventListener?.('pageshow', handleVisibility);
       sync();
     };
