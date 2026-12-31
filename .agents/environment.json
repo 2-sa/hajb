@@ -1,0 +1,3 @@
+{
+  "install": "node -e 'const [major] = process.versions.node.split(\".\").map(Number); if (major < 22) { console.error(\"Node.js >= 22 required, found \" + process.version); process.exit(1); }' && command -v npm >/dev/null && { { command -v zip >/dev/null && command -v unzip >/dev/null; } || { command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive sudo apt-get update && DEBIAN_FRONTEND=noninteractive sudo apt-get install -y zip unzip; }; }"
+}
